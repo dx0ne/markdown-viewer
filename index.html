@@ -686,6 +686,7 @@
         <input id="file" type="file" accept=".md,.markdown,text/markdown" hidden />
         <button id="folder" type="button" title="Open folder (enables wiki-style links)">Folder…</button>
         <button id="sample" type="button" title="Load sample">Sample</button>
+        <button id="copy-doc" type="button" title="Copy document without colors (for Word, email, etc.)" disabled>Copy</button>
         <button id="export" type="button" title="Export to standalone HTML (Ctrl+S)" disabled>Export</button>
       </div>
     </header>
@@ -753,6 +754,7 @@
   const helpEl       = $('help');
   const helpCloseEl  = $('help-close');
   const exportBtn    = $('export');
+  const copyDocBtn   = $('copy-doc');
   const backBtn      = $('back');
   const folderBtn    = $('folder');
 
@@ -969,6 +971,7 @@
     const tabTitle = (fm && typeof fm.title === 'string' && fm.title.trim()) || baseName;
     document.title = tabTitle ? `${tabTitle} — Markdown Viewer` : 'Markdown Viewer';
     exportBtn.disabled = false;
+    copyDocBtn.disabled = false;
     view.scrollTop = 0;
     if (hasMermaid) renderMermaid();
   }
@@ -1196,6 +1199,86 @@
       pre.appendChild(btn);
     });
   }
+
+  /* ---------- Copy whole document without colors ---------- */
+  // Builds theme-free HTML so a paste into Word / Docs / email keeps structure
+  // (headings, tables, lists, code) but takes on the destination's own colors.
+  async function buildUncoloredHtml() {
+    const clone = content.cloneNode(true);
+    clone.querySelectorAll('.copy-btn, style').forEach(el => el.remove());
+    // Rendered diagrams are themed SVG — fall back to their source.
+    clone.querySelectorAll('.mermaid').forEach(d => {
+      const pre = document.createElement('pre');
+      pre.textContent = d.dataset.src || d.textContent;
+      d.replaceWith(pre);
+    });
+    // Drop syntax-highlighting spans.
+    clone.querySelectorAll('pre code').forEach(c => { c.textContent = c.textContent; });
+    // Form controls don't survive pasting; use characters instead.
+    clone.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+      cb.replaceWith(cb.checked ? '\u2611' : '\u2610');
+    });
+    // Relative and in-page links would resolve to this app's own URL — keep the text only.
+    clone.querySelectorAll('a[href]').forEach(a => {
+      if (!/^(?:[a-z][\w+.-]*:|\/\/)/i.test(a.getAttribute('href'))) a.replaceWith(...a.childNodes);
+    });
+    // Front-matter tags are only separated by CSS margins.
+    clone.querySelectorAll('.fm-tag + .fm-tag').forEach(t => t.before(', '));
+    clone.querySelectorAll('*').forEach(el => {
+      if (el.closest('svg')) return;
+      ['style', 'class', 'color', 'bgcolor', 'background', 'data-highlighted'].forEach(a => el.removeAttribute(a));
+    });
+    clone.querySelectorAll('table').forEach(t => {
+      t.setAttribute('border', '1');
+      t.setAttribute('cellpadding', '6');
+      t.style.borderCollapse = 'collapse';
+    });
+    // Folder-mode images are blob: URLs, which mean nothing outside this tab.
+    await Promise.all(Array.from(clone.querySelectorAll('img[src^="blob:"]'), async img => {
+      try {
+        const blob = await (await fetch(img.src)).blob();
+        img.src = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(blob);
+        });
+      } catch { img.replaceWith(img.alt); }
+    }));
+    return clone.innerHTML;
+  }
+
+  async function copyDocument() {
+    const md = currentMd;
+    try {
+      if (navigator.clipboard && window.ClipboardItem && window.isSecureContext) {
+        // Pass promises: Safari requires write() to be called within the click itself.
+        await navigator.clipboard.write([new ClipboardItem({
+          'text/html': buildUncoloredHtml().then(h => new Blob([h], { type: 'text/html' })),
+          'text/plain': Promise.resolve(new Blob([md], { type: 'text/plain' })),
+        })]);
+      } else {
+        const html = await buildUncoloredHtml();
+        const onCopy = (e) => {
+          e.preventDefault();
+          e.clipboardData.setData('text/html', html);
+          e.clipboardData.setData('text/plain', md);
+        };
+        document.addEventListener('copy', onCopy);
+        try {
+          if (!document.execCommand('copy')) throw new Error('copy rejected');
+        } finally {
+          document.removeEventListener('copy', onCopy);
+        }
+      }
+      toast('Copied without colors');
+    } catch (err) {
+      console.error('Copy failed', err);
+      toast('Copy failed');
+    }
+  }
+
+  copyDocBtn.addEventListener('click', copyDocument);
 
   /* ---------- Task-list checkboxes (interactive + write-back) ---------- */
   function wireTaskCheckboxes() {

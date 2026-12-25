@@ -18,6 +18,11 @@ Three ways to open a document:
 Then: `Ctrl+B` toggles the outline, `Ctrl+S` exports to a standalone HTML file
 (self-contained, no JS dependencies left), `?` opens the shortcut list.
 
+The **Copy** button copies the whole document without the theme's colors, for
+pasting into Word, Google Docs, or email. Structure (headings, tables, lists, web
+links) is kept; Mermaid diagrams are pasted as their source. Plain-text targets
+receive the markdown source instead.
+
 Features baked into `index.html`: marked + DOMPurify for parsing/sanitizing,
 highlight.js for code blocks, Mermaid for fenced ` ```mermaid ` diagrams, a
 copy-to-clipboard button on every code block, a TOC sidebar built from headings,
